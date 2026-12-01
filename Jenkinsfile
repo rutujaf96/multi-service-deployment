@@ -1,49 +1,43 @@
+@Library('my-shared-lib') _   
+
 pipeline {
     agent any
 
+    tools {
+        jdk 'jdk21' 
+    }
+
     parameters {
-        choice(name: 'MICROSERVICE',
-               choices: ['payment-service', 'customer-service',
-                         'order-service', 'healthcare-service'],
-               description: 'Select one microservice')
-        choice(name: 'ENVIRONMENT',
-               choices: ['dev', 'qa', 'uat', 'prod'],
-               description: 'Select deployment environment')
-        choice(name: 'ACTION',
-               choices: ['BUILD', 'DEPLOY', 'RESTART', 'ROLLBACK'],
-               description: 'Select operation')
+        string(name: 'APP_SERVICE', defaultValue: 'PAYMENTS')
+        string(name: 'MICROSERVICE', defaultValue: 'payment-service')
+        choice(name: 'ENVIRONMENT', choices: ['dev', 'qa', 'uat', 'prod'])
+        choice(name: 'DEPLOYMENT_ACTION', choices: ['BUILD', 'DEPLOY', 'RESTART', 'ROLLBACK'])
     }
 
     environment {
         AWS_REGION = 'eu-north-1'
-        // Set ECR_REGISTRY and EKS_CLUSTER using Jenkins configuration.
+        AWS_ACCOUNT_ID = 'YOUR_AWS_ACCOUNT_ID' 
+        ECR_REGISTRY = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+        ECR_REPO = "${ECR_REGISTRY}/${params.MICROSERVICE}"
+        IMAGE_TAG = "${env.BUILD_NUMBER}"
     }
 
     stages {
         stage('Validate') {
             steps {
                 script {
-                    if (!(params.MICROSERVICE in [
-                        'payment-service', 'customer-service',
-                        'order-service', 'healthcare-service'
-                    ])) {
-                        error('Invalid microservice')
+                    if (!params.MICROSERVICE?.trim()) {
+                        error('Microservice is required')
                     }
-                    if (!(params.ENVIRONMENT in ['dev', 'qa', 'uat', 'prod'])) {
-                        error('Invalid environment')
-                    }
-                    echo "Service=${params.MICROSERVICE}, Environment=${params.ENVIRONMENT}, Action=${params.ACTION}"
+                    echo "Selected: ${params.MICROSERVICE} in ${params.ENVIRONMENT} for ${params.DEPLOYMENT_ACTION}"
                 }
             }
         }
 
-        stage('Production approval') {
-            when {
-                expression { params.ENVIRONMENT == 'prod' && params.ACTION != 'BUILD' }
-            }
+        stage('Production Approval') {
+            when { expression { params.ENVIRONMENT == 'prod' && params.DEPLOYMENT_ACTION != 'BUILD' } }
             steps {
-                input message: "Approve ${params.ACTION} for ${params.MICROSERVICE} in PROD?",
-                      ok: 'Approve'
+                input message: "Approve ${params.DEPLOYMENT_ACTION} for PROD?", ok: 'Approve'
             }
         }
 
@@ -53,31 +47,33 @@ pipeline {
             }
         }
 
-        stage('Build and test') {
-            when { expression { params.ACTION == 'BUILD' || params.ACTION == 'DEPLOY' } }
+        stage('Build & Test') {
+            when { expression { params.DEPLOYMENT_ACTION == 'BUILD' || params.DEPLOYMENT_ACTION == 'DEPLOY' } }
             steps {
-                dir("services/${params.MICROSERVICE}") {
-                    sh 'mvn -B clean test package'
+                script {
+                    // Shared Library call
+                    buildApp(params.MICROSERVICE) 
                 }
             }
         }
 
-        stage('Docker build') {
-            when { expression { params.ACTION == 'DEPLOY' } }
+        stage('Docker Push') {
+            when { expression { params.DEPLOYMENT_ACTION == 'DEPLOY' } }
             steps {
-                dir("services/${params.MICROSERVICE}") {
-                    sh 'docker build -t ${MICROSERVICE}:${BUILD_NUMBER} .'
+                script {
+                    // Shared Library call
+                    dockerBuild(params.MICROSERVICE, env.ECR_REPO, env.IMAGE_TAG, env.AWS_REGION)
                 }
-                echo 'Add authenticated ECR login and image push here.'
             }
         }
 
-        stage('Deploy / operate') {
-            when { expression { params.ACTION != 'BUILD' } }
+        stage('Deploy / Operate') {
+            when { expression { params.DEPLOYMENT_ACTION != 'BUILD' } }
             steps {
-                echo "Selected operation: ${params.ACTION}"
-                echo "Environment config: environments/${params.ENVIRONMENT}/"
-                echo 'Connect this stage to your approved EKS context and deployment scripts.'
+                script {
+                    // Shared Library call
+                    deployToEks(params.MICROSERVICE, params.DEPLOYMENT_ACTION, params.ENVIRONMENT, env.ECR_REPO, env.IMAGE_TAG, env.AWS_REGION)
+                }
             }
         }
     }
