@@ -2,14 +2,13 @@ import os
 import sys
 import requests
 import subprocess
-import json
 
 # ==========================================
 # CONFIGURATION
 # ==========================================
-GITLAB_URL = "https://gitlab.com" # If you use self-hosted tar its your GitLab URL
-GITLAB_TOKEN = os.environ.get('GITLAB_TOKEN') # Jenkins madhun env var madhe ghyaycha
-GITLAB_GROUP = "rutujaf96" # Your GitLab username or group name
+GITLAB_URL = "https://gitlab.com" 
+GITLAB_TOKEN = os.environ.get('GITLAB_TOKEN') 
+GITLAB_GROUP = "rutujaf96" 
 
 def create_gitlab_repo(repo_name):
     print(f"Creating GitLab repo: {repo_name}...")
@@ -35,62 +34,69 @@ def create_gitlab_repo(repo_name):
 def create_folder_structure(repo_name, tool):
     print(f"Creating empty folder structure for {tool}...")
     
-    # Folder Structure define 
-    # Only create folders and empty files 
-    if tool == "TERRAFORM":
-        structure = {
-            "modules": [],
-            "environments": [],
-            "environments/dev": [],
-            "environments/qa": [],
-            "environments/prod": [],
-            "backend": [],
-            "backend/main.tf": "",
-            "backend/variables.tf": "",
-            "main.tf": "",
-            "variables.tf": "",
-            "outputs.tf": "",
-            "README.md": f"# Terraform Repo for {repo_name}\n"
-        }
-    elif tool == "ANSIBLE":
-        structure = {
-            "roles": [],
-            "roles/common": [],
-            "roles/common/tasks": [],
-            "roles/common/handlers": [],
-            "roles/common/templates": [],
-            "inventories": [],
-            "inventories/dev": [],
-            "inventories/prod": [],
-            "playbooks": [],
-            "playbooks/site.yml": "",
-            "ansible.cfg": "",
-            "requirements.yml": "",
-            "README.md": f"# Ansible Repo for {repo_name}\n"
-        }
-    
-    # create files in Temp folder.
     base_dir = f"temp_{repo_name}"
     if not os.path.exists(base_dir):
         os.makedirs(base_dir)
-        
-    for path, content in structure.items():
-        full_path = os.path.join(base_dir, path)
-        if path.endswith('.tf') or path.endswith('.yml') or path.endswith('.cfg') or path.endswith('.md'):
-            # This is a file, not folder
-            os.makedirs(os.path.dirname(full_path), exist_ok=True) if os.path.dirname(full_path) else None
-            with open(full_path, 'w') as f:
-                f.write(content)
-        else:
-            # This is folder
-            os.makedirs(full_path, exist_ok=True)
-            
+
+    # Folders and Files list
+    folders = []
+    files = []
+
+    if tool == "TERRAFORM":
+        folders = [
+            "modules",
+            "environments",
+            "environments/dev",
+            "environments/qa",
+            "environments/prod",
+            "backend"
+        ]
+        files = [
+            "backend/main.tf",
+            "backend/variables.tf",
+            "main.tf",
+            "variables.tf",
+            "outputs.tf",
+            "README.md"
+        ]
+    elif tool == "ANSIBLE":
+        folders = [
+            "roles",
+            "roles/common",
+            "roles/common/tasks",
+            "roles/common/handlers",
+            "roles/common/templates",
+            "inventories",
+            "inventories/dev",
+            "inventories/prod",
+            "playbooks"
+        ]
+        files = [
+            "playbooks/site.yml",
+            "ansible.cfg",
+            "requirements.yml",
+            "README.md"
+        ]
+
+    # Folders
+    for folder in folders:
+        folder_path = os.path.join(base_dir, folder)
+        os.makedirs(folder_path, exist_ok=True)
+
+    # Empty Files 
+    for file in files:
+        file_path = os.path.join(base_dir, file)
+        if os.path.dirname(file_path):
+            os.makedirs(os.path.dirname(file_path), exist_ok=True)
+        with open(file_path, 'w') as f:
+            f.write("") 
+
     return base_dir
 
 def push_to_gitlab(repo_url, local_dir, repo_name, tool):
     print(f"Pushing {tool} structure to GitLab...")
     
-    # Repo clone kara
+    # Repo clone 
     subprocess.run(["git", "clone", repo_url], check=True)
     
     # Files copy
@@ -104,29 +110,28 @@ def push_to_gitlab(repo_url, local_dir, repo_name, tool):
     subprocess.run(["git", "add", "."], check=True)
     subprocess.run(["git", "commit", "-m", f"Initial {tool} folder structure created by Jenkins"], check=True)
     
-    # Push kara (token in URL)
+    # Push 
     push_url = repo_url.replace("https://", f"https://oauth2:{GITLAB_TOKEN}@")
     subprocess.run(["git", "push", push_url, "main"], check=True)
     
-    # Cleanup kara
+    # Cleanup 
     os.chdir("..")
     subprocess.run(["rm", "-rf", target_dir, local_dir], check=True)
     print(f"Successfully created {tool} repo structure!")
 
 def main():
-    if len(sys.argv) < 3:
-        print("Usage: python3 create_infra_repo.py <INFRA_TOOL> <APP_NAME>")
+    if len(sys.argv) < 4:
+        print("Usage: python3 create_infra_repo.py <INFRA_TOOL> <REPO_NAME> <MICROSERVICE>")
         sys.exit(1)
         
-    tool = sys.argv[1]       # TERRAFORM or ANSIBLE
-    app_name = sys.argv[2]   # udaharanarth: payment-service
+    tool = sys.argv[1]
+    repo_name = sys.argv[2]
+    microservice = sys.argv[3]
     
-    repo_name = f"{app_name}-{tool.lower()}-infra"
-    
-    # 1. Repo banav
+    # 1. Repo 
     repo_url = create_gitlab_repo(repo_name)
     
-    # 2. Create Folder structure 
+    # 2. Folder structure 
     local_dir = create_folder_structure(repo_name, tool)
     
     # 3. Push 
