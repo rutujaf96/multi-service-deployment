@@ -12,11 +12,13 @@ pipeline {
         string(name: 'MICROSERVICE', defaultValue: 'payment-service')
         choice(name: 'ENVIRONMENT', choices: ['dev', 'qa', 'uat', 'prod'])
         
-        // DEPLOYMENT_ACTION  'CREATE_INFRA' 
+        // CREATE_INFRA 
         choice(name: 'DEPLOYMENT_ACTION', choices: ['BUILD', 'DEPLOY', 'RESTART', 'ROLLBACK', 'CREATE_INFRA'])
         
-        //  (New parameters for Platform Engineering )
         choice(name: 'INFRA_TOOL', choices: ['TERRAFORM', 'ANSIBLE'])
+        
+        // repo name parameters
+        string(name: 'REPO_NAME', defaultValue: 'my-infra-repo', description: 'Enter GitLab Repo Name')
     }
 
     environment {
@@ -35,13 +37,31 @@ pipeline {
                         error('Microservice is required')
                     }
                     echo "Selected: ${params.MICROSERVICE} in ${params.ENVIRONMENT} for ${params.DEPLOYMENT_ACTION}"
-                    if (params.DEPLOYMENT_ACTION == 'CREATE_INFRA') {
-                        echo "Platform Engineering Task: Creating ${params.INFRA_TOOL} repo for ${params.MICROSERVICE}"
+                }
+            }
+        }
+
+        // =========================================================
+        // Crete repo in gitlab
+        // =========================================================
+        stage('Create Infra Repo') {
+            when { expression { params.DEPLOYMENT_ACTION == 'CREATE_INFRA' } }
+            steps {
+                script {
+                    echo "Creating ${params.INFRA_TOOL} repo named ${params.REPO_NAME}..."
+                    // gitlab-token हे Jenkins Credentials मधून घेतले जाईल
+                    withCredentials([string(credentialsId: 'gitlab-token', variable: 'GITLAB_TOKEN')]) {
+                        sh """
+                            python3 scripts/create_infra_repo.py ${params.INFRA_TOOL} ${params.REPO_NAME} ${params.MICROSERVICE}
+                        """
                     }
                 }
             }
         }
 
+        // =========================================================
+        // BUILD and DEPLOY 
+        // =========================================================
         stage('Production Approval') {
             when { expression { params.ENVIRONMENT == 'prod' && params.DEPLOYMENT_ACTION != 'BUILD' && params.DEPLOYMENT_ACTION != 'CREATE_INFRA' } }
             steps {
@@ -55,27 +75,6 @@ pipeline {
             }
         }
 
-        // =========================================================
-        //  GitLab  Repo and Folder Structure 
-        // =========================================================
-        stage('Create Infra Repo') {
-            when { expression { params.DEPLOYMENT_ACTION == 'CREATE_INFRA' } }
-            steps {
-                script {
-                    echo "Running Python script to create ${params.INFRA_TOOL} repo on GitLab..."
-                    // GITLAB_TOKEN  Jenkins Credentials
-                    withCredentials([string(credentialsId: 'gitlab-token', variable: 'GITLAB_TOKEN')]) {
-                        sh """
-                            python3 scripts/create_infra_repo.py ${params.INFRA_TOOL} ${params.MICROSERVICE}
-                        """
-                    }
-                }
-            }
-        }
-
-        // =========================================================
-        //  BUILD and DEPLOY 
-        // =========================================================
         stage('Build & Test') {
             when { expression { params.DEPLOYMENT_ACTION == 'BUILD' || params.DEPLOYMENT_ACTION == 'DEPLOY' } }
             steps {
